@@ -1,0 +1,74 @@
+name: CI — Build, Scan, Push to OCIR
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/ci.yml"
+
+env:
+  OCI_REGION: us-ashburn-1
+  OCIR_REGION: iad
+  APP_NAME: demo-app
+
+jobs:
+  build-scan-push:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set image tag
+        id: vars
+        run: echo "tag=$(echo ${GITHUB_SHA} | cut -c1-8)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up OCI CLI
+        uses: oracle-actions/run-oci-cli-command@v1.3.2
+        with:
+          command: --version
+
+      - name: Configure OCI credentials
+        run: |
+          mkdir -p ~/.oci
+          echo "${{ secrets.OCI_PRIVATE_KEY }}" > ~/.oci/oci_api_key.pem
+          chmod 600 ~/.oci/oci_api_key.pem
+          cat > ~/.oci/config << EOF
+          [DEFAULT]
+          user=${{ secrets.OCI_USER_OCID }}
+          fingerprint=${{ secrets.OCI_FINGERPRINT }}
+          tenancy=${{ secrets.OCI_TENANCY_OCID }}
+          region=${OCI_REGION}
+          key_file=~/.oci/oci_api_key.pem
+          EOF
+
+      - name: Login to OCIR
+        run: |
+          OCI_AUTH_TOKEN="${{ secrets.OCI_AUTH_TOKEN }}"
+          echo "${OCI_AUTH_TOKEN}" | docker login ${OCIR_REGION}.ocir.io \
+            --username "${{ secrets.OCI_TENANCY_NAMESPACE }}/${{ secrets.OCI_USERNAME }}" \
+            --password-stdin
+
+      - name: Build Docker image
+        run: |
+          docker build -f app/Dockerfile \
+            -t ${OCIR_REGION}.ocir.io/${{ secrets.OCI_TENANCY_NAMESPACE }}/${APP_NAME}:${{ steps.vars.outputs.tag }} \
+            app/
+
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ env.OCIR_REGION }}.ocir.io/${{ secrets.OCI_TENANCY_NAMESPACE }}/${{ env.APP_NAME }}:${{ steps.vars.outputs.tag }}
+          severity: "CRITICAL,HIGH"
+          exit-code: "1"
+
+      - name: Push to OCIR
+        run: |
+          docker push ${OCIR_REGION}.ocir.io/${{ secrets.OCI_TENANCY_NAMESPACE }}/${APP_NAME}:${{ steps.vars.outputs.tag }}
+          echo "Pushed: ${OCIR_REGION}.ocir.io/${{ secrets.OCI_TENANCY_NAMESPACE }}/${APP_NAME}:${{ steps.vars.outputs.tag }}"
+
+      - name: Trigger OCI DevOps deployment pipeline
+        run: |
+          oci devops deployment create-pipeline-deployment \
+            --pipeline-id ${{ secrets.OCI_DEPLOY_PIPELINE_ID }} \
+            --deployment-arguments "{\"items\":[{\"name\":\"IMAGE_TAG\",\"value\":\"${{ steps.vars.outputs.tag }}\"}]}"

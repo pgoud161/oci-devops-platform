@@ -1,0 +1,28 @@
+---
+- name: Install OCI utilities
+  yum:
+    name:
+      - oci-utils
+      - oracle-cloud-agent
+    state: present
+  ignore_errors: true
+
+- name: Configure OCI instance metadata service access
+  lineinfile:
+    path: /etc/oci-utils.conf
+    line: "metadata_proxy = true"
+    create: true
+
+- name: Enable Oracle Cloud Agent
+  systemd:
+    name: oracle-cloud-agent
+    state: started
+    enabled: true
+  ignore_errors: true
+
+- name: Create OCI config directory
+  file:
+    path: "/home/{{ app_user }}/.oci"
+    state: directory
+    owner: "{{ app_user }}"
+    mode: "0700"

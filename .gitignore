@@ -1,0 +1,13 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+.terraform.lock.hcl
+*.pem
+*.key
+~/.oci/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+ansible/inventory.ini

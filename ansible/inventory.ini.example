@@ -1,0 +1,7 @@
+[oci_instances]
+# bastion ansible_host=<PUBLIC_IP> ansible_user=opc ansible_ssh_private_key_file=~/.ssh/oci_key
+# worker-1 ansible_host=<PRIVATE_IP> ansible_user=opc ansible_ssh_private_key_file=~/.ssh/oci_key
+
+[oci_instances:vars]
+ansible_python_interpreter=/usr/bin/python3
+ansible_ssh_common_args='-o StrictHostKeyChecking=no'

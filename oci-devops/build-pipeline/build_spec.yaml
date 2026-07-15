@@ -1,0 +1,54 @@
+version: 0.1
+component: build
+timeoutInSeconds: 600
+runAs: root
+
+env:
+  variables:
+    APP_NAME: "demo-app"
+    OCIR_REGION: "iad"  # us-ashburn-1
+  exportedVariables:
+    - IMAGE_TAG
+    - IMAGE_FULL_PATH
+
+steps:
+  - type: Command
+    name: "Set image tag"
+    command: |
+      export IMAGE_TAG=${OCI_BUILD_RUN_ID:10:8}
+      export IMAGE_FULL_PATH="${OCIR_REGION}.ocir.io/${OCI_TENANCY_NAMESPACE}/${APP_NAME}:${IMAGE_TAG}"
+      echo "Building image: ${IMAGE_FULL_PATH}"
+
+  - type: Command
+    name: "Install Trivy security scanner"
+    command: |
+      curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+
+  - type: Command
+    name: "Build Docker image"
+    command: |
+      cd app
+      docker build -t ${IMAGE_FULL_PATH} .
+
+  - type: Command
+    name: "Scan image with Trivy (fail on CRITICAL/HIGH)"
+    command: |
+      trivy image --severity CRITICAL,HIGH --exit-code 1 ${IMAGE_FULL_PATH}
+
+  - type: Command
+    name: "Login to OCIR"
+    command: |
+      echo "${OCI_AUTH_TOKEN}" | docker login ${OCIR_REGION}.ocir.io \
+        --username "${OCI_TENANCY_NAMESPACE}/${OCI_USERNAME}" \
+        --password-stdin
+
+  - type: Command
+    name: "Push image to OCIR"
+    command: |
+      docker push ${IMAGE_FULL_PATH}
+      echo "Successfully pushed: ${IMAGE_FULL_PATH}"
+
+outputArtifacts:
+  - name: app-image
+    type: DOCKER_IMAGE
+    location: ${IMAGE_FULL_PATH}

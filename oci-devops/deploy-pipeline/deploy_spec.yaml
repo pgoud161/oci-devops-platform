@@ -1,0 +1,55 @@
+# OCI DevOps Deployment Pipeline
+# Deploys to OKE using kubectl + Helm
+
+version: 0.1
+component: deployment
+timeoutInSeconds: 900
+
+env:
+  variables:
+    APP_NAMESPACE: "demo-app"
+    HELM_RELEASE: "demo-app"
+
+steps:
+  - type: Command
+    name: "Set up kubectl for OKE"
+    command: |
+      oci ce cluster create-kubeconfig \
+        --cluster-id ${OKE_CLUSTER_ID} \
+        --region ${OCI_REGION} \
+        --token-version 2.0.0 \
+        --kube-endpoint PRIVATE_ENDPOINT
+      kubectl get nodes
+
+  - type: Command
+    name: "Create namespace if not exists"
+    command: |
+      kubectl create namespace ${APP_NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
+
+  - type: Command
+    name: "Pull secrets from OCI Vault"
+    command: |
+      DB_PASSWORD=$(oci vault secret get-secret-bundle \
+        --secret-id ${DB_SECRET_OCID} \
+        --query 'data."secret-bundle-content".content' \
+        --raw-output | base64 -d)
+      kubectl create secret generic app-secrets \
+        --from-literal=db-password="${DB_PASSWORD}" \
+        -n ${APP_NAMESPACE} \
+        --dry-run=client -o yaml | kubectl apply -f -
+
+  - type: Command
+    name: "Deploy with Helm"
+    command: |
+      helm upgrade --install ${HELM_RELEASE} ./helm/app-chart \
+        --namespace ${APP_NAMESPACE} \
+        --set image.repository="${OCIR_REGION}.ocir.io/${OCI_TENANCY_NAMESPACE}/demo-app" \
+        --set image.tag="${IMAGE_TAG}" \
+        --set environment=production \
+        --wait --timeout 5m
+
+  - type: Command
+    name: "Verify deployment"
+    command: |
+      kubectl rollout status deployment/${HELM_RELEASE} -n ${APP_NAMESPACE}
+      kubectl get pods -n ${APP_NAMESPACE}

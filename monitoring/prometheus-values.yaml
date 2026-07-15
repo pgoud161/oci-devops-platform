@@ -1,0 +1,49 @@
+# OCI Native Monitoring integration + kube-prometheus-stack
+# helm install monitoring prometheus-community/kube-prometheus-stack \
+#   -n monitoring --create-namespace -f monitoring/values.yaml
+
+grafana:
+  enabled: true
+  adminPassword: "changeme-use-a-secret"
+  service:
+    type: LoadBalancer
+    annotations:
+      service.beta.kubernetes.io/oci-load-balancer-shape: "flexible"
+      service.beta.kubernetes.io/oci-load-balancer-shape-flex-min: "10"
+      service.beta.kubernetes.io/oci-load-balancer-shape-flex-max: "50"
+  grafana.ini:
+    server:
+      root_url: "%(protocol)s://%(domain)s/"
+
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+    # OCI-specific: scrape OKE node metrics
+    additionalScrapeConfigs:
+      - job_name: "oci-oke-nodes"
+        static_configs:
+          - targets: ["localhost:9100"]
+        metrics_path: /metrics
+
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+
+# OCI Monitoring integration via remote_write
+# Uncomment to send metrics to OCI Monitoring service
+# prometheus:
+#   prometheusSpec:
+#     remoteWrite:
+#       - url: "https://telemetry-ingestion.<region>.oraclecloud.com/20180401/metrics"
+#         bearerToken: "${OCI_AUTH_TOKEN}"
